@@ -1,0 +1,29 @@
+{
+ "background_color": "#0b1020",
+ "description": "Human Ladder + Red vs Blue စစ်ပွဲ — TikTok LIVE games (MY LIVE STUDIO 3D)",
+ "display": "standalone",
+ "icons": [
+  {
+   "sizes": "192x192",
+   "src": "sample-icon-192.png",
+   "type": "image/png"
+  },
+  {
+   "sizes": "512x512",
+   "src": "sample-icon-512.png",
+   "type": "image/png"
+  },
+  {
+   "purpose": "maskable",
+   "sizes": "512x512",
+   "src": "sample-icon-maskable-512.png",
+   "type": "image/png"
+  }
+ ],
+ "name": "MY LIVE STUDIO 3D",
+ "orientation": "portrait",
+ "scope": ".",
+ "short_name": "3D Studio",
+ "start_url": "3d-sample.html",
+ "theme_color": "#0b1020"
+}
