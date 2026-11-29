@@ -415,7 +415,7 @@ function handleLiveEvent(m){
       const nm = liveUserName(d.user), cm = d.comment || '';
       routeComment(nm, cm);
       const t = cm.trim();
-      if (t.length >= 3 && t !== '၁' && t !== '၂' && t !== '1' && t !== '2') speakSay(nm + ' — ' + digitsToMy(t.slice(0, 80)));
+      if (speakableComment(t)) speakSay(nm + ' — ' + digitsToMy(t.slice(0, 80)));
       break;
     }
     case 'WebcastGiftMessage': {
@@ -468,20 +468,59 @@ function numToMy(n){
   return String(n).split('').map(d => MY_DIGITS[+d]).join(' ');
 }
 function digitsToMy(s){ return String(s).replace(/\d+/g, m => numToMy(parseInt(m, 10))); }
+function speakableComment(t){
+  // emoji/symbol-only, digit-only (join spam) and near-empty comments are never read aloud
+  const readable = t.replace(/[^\p{L}\p{N}]/gu, '');
+  if (readable.length < 3) return false;
+  if (/^[\d၀-၉]+$/.test(readable)) return false;
+  return true;
+}
 function speakSay(text, priority){
   if (!speakOn) return;
   text = (text || '').trim(); if (!text) return;
   const now = Date.now();
-  if (speakSeen.get(text) && now - speakSeen.get(text) < 20000) return;
+  if (speakSeen.get(text) && now - speakSeen.get(text) < 45000) return;
   speakSeen.set(text, now);
   if (speakSeen.size > 80) speakSeen.clear();
-  if (priority) speakQueue.unshift(text);
-  else { if (speakQueue.length >= 4) return; speakQueue.push(text); }
+  if (priority) speakQueue.unshift({ text: text, prio: true, at: now });
+  else {
+    // keep at most 2 comments waiting — a newer comment replaces the OLDEST waiting one
+    let waiting = speakQueue.filter(q => !q.prio);
+    while (waiting.length >= 2) {
+      const drop = waiting.shift();
+      speakQueue.splice(speakQueue.indexOf(drop), 1);
+      if (speakPrep && speakPrep.text === drop.text) speakPrep = null;
+    }
+    speakQueue.push({ text: text, prio: false, at: now });
+  }
   speakNext();
+  prepNext();
+}
+let speakPrep = null; // { text, promise } — next item's audio generating while current plays
+function fetchSpeakBlob(text){
+  const code = ($('speakCode').value || '').trim();
+  return fetch(SPEAK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, text: text, engine: speakEngine }) })
+    .then(r => { if (!r.ok) throw new Error('speak ' + r.status); return r.blob(); });
+}
+function prepNext(){
+  if (!speakOn || speakPrep || !speakQueue.length) return;
+  const code = ($('speakCode').value || '').trim();
+  if (!code) return;
+  const head = speakQueue[0];
+  const p = fetchSpeakBlob(head.text);
+  p.catch(() => {});
+  speakPrep = { text: head.text, promise: p };
 }
 function speakNext(){
-  if (speakPlaying || !speakQueue.length) return;
-  const text = speakQueue.shift();
+  if (speakPlaying) return;
+  // a comment that waited too long is old news — drop it instead of reading it late (gifts always read)
+  while (speakQueue.length && !speakQueue[0].prio && Date.now() - speakQueue[0].at > 25000) {
+    const stale = speakQueue.shift();
+    if (speakPrep && speakPrep.text === stale.text) speakPrep = null;
+  }
+  if (!speakQueue.length) return;
+  const item = speakQueue.shift();
+  const text = item.text;
   speakPlaying = true;
   const done = () => { speakPlaying = false; speakNext(); };
   const code = ($('speakCode').value || '').trim();
@@ -493,9 +532,10 @@ function speakNext(){
     } catch(e){ done(); }
   };
   if (!code) { fallback(); return; }
-  fetch(SPEAK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, text: text, engine: speakEngine }) })
-    .then(r => { if (!r.ok) throw new Error('speak ' + r.status); return r.blob(); })
-    .then(blob => {
+  let p;
+  if (speakPrep && speakPrep.text === text) { p = speakPrep.promise; speakPrep = null; }
+  else p = fetchSpeakBlob(text);
+  p.then(blob => {
       const url = URL.createObjectURL(blob);
       const au = new Audio(url);
       au.onended = () => { URL.revokeObjectURL(url); done(); };
@@ -503,6 +543,7 @@ function speakNext(){
       au.play().catch(() => { URL.revokeObjectURL(url); fallback(); });
     })
     .catch(fallback);
+  prepNext();
 }
 $('btnSpeak').addEventListener('click', () => {
   audio();
@@ -510,7 +551,7 @@ $('btnSpeak').addEventListener('click', () => {
   try { localStorage.setItem('nlo_speak_code', ($('speakCode').value || '').trim()); } catch(e){}
   $('btnSpeak').textContent = speakOn ? '🔊 အသံဖတ်: ဖွင့်' : '🔊 အသံဖတ်: ပိတ်';
   if (speakOn) speakSay('အသံဖတ် စပါပြီ', true);
-  else { speakQueue.length = 0; try { speechSynthesis.cancel(); } catch(e){} }
+  else { speakQueue.length = 0; speakPrep = null; try { speechSynthesis.cancel(); } catch(e){} }
 });
 
 function connectLive(useRelay){
